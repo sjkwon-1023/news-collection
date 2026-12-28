@@ -115,6 +115,9 @@ test('면과 지역을 함께 거르고 기사에서 이전 위치로 돌아간�
   await page.getByRole('button', { name: '1면', exact: true }).click()
   await expect(page.locator('.tile')).toHaveCount(9)
   await page.getByRole('button', { name: '전체', exact: true }).click()
+  await page.getByRole('button', { name: '보기 설정' }).click()
+  await page.getByRole('button', { name: '스크롤' }).click()
+  await page.getByRole('button', { name: '완료' }).click()
   const target = page.locator('[data-article="item-15"]')
   await target.scrollIntoViewIfNeeded()
   const y = await page.evaluate(() => window.scrollY)
@@ -157,12 +160,36 @@ test('저장한 기사는 새로 열어도 남고 저장함에서 지울 수 있
   await expect(page.locator('.lead [data-save]')).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('태블릿에서 지면과 본문을 쪽 단위로 넘기고 읽던 지면으로 돌아온다', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 })
+  const pager = page.locator('#pager')
+  const number = pager.locator('output')
+  await pager.getByText('다음 화면').click()
+  await expect(number).toHaveText(/^2 \/ /)
+  const link = page.locator('[data-article]').filter({ visible: true })
+  const index = await link.evaluateAll(links => links.findIndex(el => {
+    const { left, right } = el.getBoundingClientRect()
+    return left >= 0 && right <= innerWidth
+  }))
+  expect(index).toBeGreaterThan(0)
+  await link.nth(index).click()
+  await expect(page.locator('.reader')).toBeVisible()
+  await expect(number).toHaveText(/^1 \/ /)
+  await page.keyboard.press('ArrowRight')
+  await expect(number).toHaveText(/^2 \/ /)
+  await expect(page.locator('#root')).toHaveJSProperty('scrollTop', 0)
+  await pager.getByText('목록').click()
+  await expect(number).toHaveText(/^2 \/ /)
+  await expect(link.nth(index)).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(1024)
+})
+
 test('사진 없이 큰 글자로 바꾸고 버튼과 키로 화면 단위로 넘긴다', async ({ page }) => {
   const first = page.locator('.lead h3')
   const size = () => first.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
   const before = await size()
   await page.getByRole('button', { name: '보기 설정' }).click()
-  for (const name of ['아주 크게', '고딕', '글만 보기', '표시하기', '완료']) {
+  for (const name of ['아주 크게', '고딕', '글만 보기', '페이지', '완료']) {
     await page.getByRole('button', { name, exact: true }).click()
   }
   expect(await size()).toBeGreaterThan(before)
@@ -171,9 +198,10 @@ test('사진 없이 큰 글자로 바꾸고 버튼과 키로 화면 단위로 �
   await expect(page.locator('img:visible')).toHaveCount(0)
   await expect(page.locator('html')).toHaveAttribute('data-font', 'sans')
   await page.getByRole('button', { name: '다음 화면' }).click()
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1100)
+  await expect(page.locator('#pager output')).toHaveText(/^2 \/ /)
+  expect(await page.evaluate(() => scrollY)).toBe(0)
   await page.keyboard.press('PageUp')
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+  await expect(page.locator('#pager output')).toHaveText(/^1 \/ /)
   await page.locator('.lead h3 a').click()
   await expect(page.locator('img:visible')).toHaveCount(0)
 })

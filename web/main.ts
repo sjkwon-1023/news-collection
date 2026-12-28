@@ -12,10 +12,10 @@ const choices = {
   size: { name: '글자 크기', values: { small: '작게', regular: '보통', large: '크게', largest: '아주 크게' } },
   font: { name: '글꼴', values: { serif: '명조', sans: '고딕' } },
   pictures: { name: '이미지', values: { show: '사진과 글', hide: '글만 보기' } },
-  paging: { name: '화면 넘김 버튼', values: { off: '숨기기', on: '표시하기' } },
+  paging: { name: '읽기 방식', values: { auto: '자동', off: '스크롤', on: '페이지' } },
 }
 type Setting = keyof typeof choices
-const settings: Record<Setting, string> = { size: 'regular', font: 'serif', pictures: 'show', paging: 'off' }
+const settings: Record<Setting, string> = { size: 'regular', font: 'serif', pictures: 'show', paging: 'auto' }
 const saved = new Map<string, Story>()
 let route: Route
 let original = false
@@ -51,7 +51,8 @@ function persist(id: string, data: unknown) {
 
 function configure() {
   for (const [k, value] of Object.entries(settings)) document.documentElement.dataset[k] = value
-  pager.hidden = settings.paging !== 'on'
+  pager.hidden = settings.paging === 'off' || (settings.paging === 'auto' && !tablet.matches)
+  document.documentElement.dataset.paging = pager.hidden ? 'off' : 'on'
   panel.querySelectorAll('button[data-setting]').forEach(button => {
     const field = button.getAttribute('data-setting') as Setting
     button.setAttribute('aria-pressed', String(settings[field] === button.getAttribute('data-value')))
@@ -90,12 +91,13 @@ function render() {
   article = route.id ? list.find(s => s.id === route.id) || edition.stories.find(s => s.id === route.id) : undefined
   const view = { route, edition, images, saved, list }
   root.innerHTML = article ? reader(view, article, original) : newspaper(view)
+  currentPage = 0
   document.title = (article?.title || tabs[route.tab]) + ' · 아침신문'
   updatePager()
 }
 
 function rememberPosition() {
-  history.replaceState({ ...history.state, y: scrollY }, '')
+  history.replaceState({ ...history.state, y: scrollY, page: currentPage }, '')
 }
 
 function navigate(next: Route) {
@@ -142,18 +144,22 @@ function toggleSave(button: HTMLButtonElement) {
   }
 }
 
-function pageStep() {
-  return Math.max(100, innerHeight - pager.offsetHeight - 44)
-}
+const tablet = matchMedia('(min-width: 701px) and (max-width: 1366px)')
+let currentPage = 0
 
-function updatePager() {
-  if (pager.hidden) return
-  const end = Math.max(0, document.documentElement.scrollHeight - innerHeight)
-  const total = Math.ceil(end / pageStep()) + 1
-  const current = scrollY >= end - 1 ? total : Math.floor(scrollY / pageStep() + 0.5) + 1
-  pager.querySelector('output')!.textContent = current + ' / ' + total
-  pager.querySelector<HTMLButtonElement>('[data-page="-1"]')!.disabled = scrollY < 1
-  pager.querySelector<HTMLButtonElement>('[data-page="1"]')!.disabled = scrollY >= end - 1
+function updatePager(index = currentPage) {
+  if (pager.hidden) {
+    currentPage = 0
+    return
+  }
+  const total = Math.max(1, Math.round(root.scrollWidth / root.clientWidth))
+  currentPage = Math.max(0, Math.min(index, total - 1))
+  root.scrollLeft = currentPage * root.getBoundingClientRect().width
+  pager.querySelector<HTMLElement>('[data-back]')!.hidden = !article
+  pager.querySelector<HTMLElement>('[data-top]')!.hidden = Boolean(article)
+  pager.querySelector('output')!.textContent = (currentPage + 1) + ' / ' + total
+  pager.querySelector<HTMLButtonElement>('[data-page="-1"]')!.disabled = currentPage === 0
+  pager.querySelector<HTMLButtonElement>('[data-page="1"]')!.disabled = currentPage === total - 1
 }
 
 document.addEventListener('click', event => {
@@ -179,16 +185,22 @@ document.addEventListener('click', event => {
   if (data.language) {
     original = data.language === 'original'
     render()
-    root.querySelector('.reading-bar')?.scrollIntoView({ block: 'start' })
+    const bar = root.querySelector('.reading-bar')
+    if (pager.hidden) bar?.scrollIntoView({ block: 'start' })
+    else if (bar) updatePager(Math.floor((bar.getBoundingClientRect().left - root.getBoundingClientRect().left + 1) / root.getBoundingClientRect().width))
     root.querySelector<HTMLElement>('[data-language][aria-pressed="true"]')?.focus({ preventScroll: true })
   }
-  if (data.page) window.scrollBy(0, pageStep() * Number(data.page))
-  if ('top' in data) window.scrollTo(0, 0)
+  if (data.page) updatePager(currentPage + Number(data.page))
+  if ('top' in data) {
+    if (pager.hidden) window.scrollTo(0, 0)
+    else updatePager(0)
+  }
 })
 
 window.addEventListener('popstate', () => {
   original = false
   render()
+  updatePager(history.state?.page || 0)
   window.scrollTo(0, history.state?.y || 0)
   if (history.state?.y) {
     const links = [...root.querySelectorAll<HTMLElement>('[data-article]')]
@@ -199,17 +211,23 @@ window.addEventListener('popstate', () => {
 window.addEventListener('keydown', event => {
   if (panel.open || event.ctrlKey || event.altKey || event.metaKey) return
   if (event.key === 'Escape' && article) goBack()
-  if (event.key === 'PageDown' || event.key === 'PageUp') {
+  if (pager.hidden) return
+  if (['PageDown', 'PageUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault()
-    window.scrollBy(0, pageStep() * (event.key === 'PageDown' ? 1 : -1))
+    updatePager(currentPage + (['PageDown', 'ArrowRight'].includes(event.key) ? 1 : -1))
   }
 })
 
 history.scrollRestoration = 'manual'
-pager.innerHTML = `<button data-page="-1">${icon('up')} 이전 화면</button><output></output><button data-page="1">다음 화면 ${icon('down')}</button>`
-window.addEventListener('scroll', updatePager, { passive: true })
-window.addEventListener('resize', updatePager)
+pager.innerHTML = `<button data-page="-1">${icon('left')} 이전 화면</button><button data-top>첫 쪽</button><button data-back>목록</button><output></output><button data-page="1">다음 화면 ${icon('right')}</button>`
+tablet.addEventListener('change', configure)
+window.addEventListener('resize', () => updatePager())
+root.addEventListener('focusin', event => {
+  if (pager.hidden || !(event.target instanceof HTMLElement) || event.target === root) return
+  const x = event.target.getBoundingClientRect().left - root.getBoundingClientRect().left + root.scrollLeft
+  updatePager(Math.floor((x + 1) / root.getBoundingClientRect().width))
+})
 loadPreferences()
 configure()
 render()
-document.fonts.ready.then(updatePager)
+document.fonts.ready.then(() => updatePager())

@@ -222,8 +222,19 @@ fieldset [aria-pressed="true"], .versions [aria-pressed="true"], .done { backgro
 .download + .done { margin-top: 8px; }
 #pager:not([hidden]) { display: flex; align-items: center; justify-content: space-between; position: fixed; inset: auto 0 0; border-top: 1px solid; background: white; }
 #pager button { min-height: 52px; flex: 1; font-size: 16px; font-weight: 600; }
+#pager button[hidden] { display: none; }
 #pager output { padding: 0 20px; font-variant-numeric: tabular-nums; font-size: 14px; }
-[data-paging="on"] body { padding-bottom: 56px; }
+@media screen {
+  [data-paging="on"] body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  [data-paging="on"] #root {
+    flex: 1; min-height: 0; overflow: hidden; padding-bottom: 12px;
+    column-count: 1; column-gap: 0; column-fill: auto;
+  }
+  [data-paging="on"] #pager { position: static; }
+  [data-paging="on"] :is(.mast, .navigation, .tile, .picture, .reading-bar, .next-prev, .colophon) { break-inside: avoid; }
+  [data-paging="on"] :is(.section-line, .reader h2) { break-after: avoid; }
+  [data-paging="on"] .grid { overflow: clip; }
+}
 #status:not(:empty) { padding: 10px; text-align: center; border-bottom: 1px solid; font-size: 14px; }
 @media (hover: hover) {
   .tile h3 a:hover, .reader a:hover, .navigation nav button:hover, .tools button:hover, .step:hover strong {
